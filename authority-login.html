@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Authority Login - Winter Campus Care | OCT</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header class="app-header">
+        <div class="header-container">
+            <div class="brand">
+                <div>
+                    <span class="brand-logo-text">Oriental College of Technology</span>
+                    <span class="brand-subtitle">Winter Campus Care — Smart Grievance Redressal</span>
+                </div>
+            </div>
+            <div class="nav-actions">
+                <a href="index.html" class="btn btn-outline" style="color:white; border-color: rgba(255,255,255,0.4);">
+                    👨‍🎓 Student Portal
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <main class="auth-wrapper">
+        <div class="login-box">
+            <h1>College Authority Portal</h1>
+            <h2>Authorized Personnel Sign In</h2>
+            <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:18px;">
+                Roles (TG, Warden, HOD, Dean, Director, Admin) are strictly verified server-side against your official profile.
+            </p>
+
+            <form id="authorityLoginForm" action="javascript:void(0)" novalidate>
+                <div class="form-group">
+                    <label for="email">Authority Official Email</label>
+                    <input
+                        type="email"
+                        id="email"
+                        placeholder="e.g. tg@oct.ac.in, hod@oct.ac.in"
+                        required
+                        autocomplete="email"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <div class="password-field-wrap">
+                        <input
+                            type="password"
+                            id="password"
+                            placeholder="Enter your authority password"
+                            required
+                            autocomplete="current-password"
+                        >
+                        <button type="button" class="toggle-pw-btn" data-target="password" aria-label="Toggle password visibility">Show</button>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; margin: 10px 0 16px 0;">
+                    <label class="form-checkbox" style="margin:0;">
+                        <input type="checkbox" id="rememberMe" checked>
+                        Remember Me
+                    </label>
+                    <a href="#" id="forgotPasswordLink" style="font-size:0.85rem; color:var(--primary); text-decoration:none;">
+                        Forgot Password?
+                    </a>
+                </div>
+
+                <button type="submit" id="loginBtn" class="btn btn-primary btn-full">
+                    Authorize &amp; Sign In
+                </button>
+
+                <p id="errorMessage" style="color: var(--danger); margin-top: 14px; font-size: 0.9rem; min-height: 20px;" role="alert"></p>
+            </form>
+
+            <div style="margin-top: 14px; padding: 12px; background: #f8fafc; border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
+                <div style="font-size: 0.75rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">
+                    Reviewer Quick-Fill (Demo Authorities • Pw: Oct@12345)
+                </div>
+                <div class="demo-fill-grid">
+                    <button type="button" class="demo-chip-btn" data-email="tg@oct.ac.in">TG</button>
+                    <button type="button" class="demo-chip-btn" data-email="warden@oct.ac.in">Warden</button>
+                    <button type="button" class="demo-chip-btn" data-email="hod@oct.ac.in">HOD</button>
+                    <button type="button" class="demo-chip-btn" data-email="dean@oct.ac.in">Dean</button>
+                    <button type="button" class="demo-chip-btn" data-email="director@oct.ac.in">Director</button>
+                    <button type="button" class="demo-chip-btn" data-email="admin@oct.ac.in">Admin</button>
+                </div>
+            </div>
+
+            <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color); font-size: 0.85rem; color: var(--text-muted);">
+                <p>Are you a student?
+                    <a href="index.html" style="color: var(--primary); font-weight: 600; text-decoration: none;">
+                        Go to Student Login
+                    </a>
+                </p>
+                <p style="margin-top: 10px;">
+                    First-time setup? <a href="seed.html" style="color:var(--secondary); text-decoration:underline;">Provision default authorities</a>
+                </p>
+            </div>
+        </div>
+    </main>
+
+    <script type="module">
+        import { loginUser, logoutUser, requestPasswordReset, requireAuth } from "./js/auth.js";
+        import { escapeHTML, showToast, showModal } from "./js/utils.js";
+
+        const form = document.getElementById("authorityLoginForm");
+        const emailInput = document.getElementById("email");
+        const passwordInput = document.getElementById("password");
+        const rememberMeInput = document.getElementById("rememberMe");
+        const loginBtn = document.getElementById("loginBtn");
+        const errorMsg = document.getElementById("errorMessage");
+        const forgotPasswordLink = document.getElementById("forgotPasswordLink");
+
+        document.querySelectorAll(".toggle-pw-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const target = document.getElementById(btn.getAttribute("data-target"));
+                if (!target) return;
+                const show = target.type === "password";
+                target.type = show ? "text" : "password";
+                btn.textContent = show ? "Hide" : "Show";
+            });
+        });
+
+        document.querySelectorAll(".demo-chip-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                emailInput.value = btn.getAttribute("data-email") || "";
+                passwordInput.value = "Oct@12345";
+                errorMsg.textContent = "";
+                showToast(`Filled credentials for ${emailInput.value}`, "info");
+            });
+        });
+
+        const savedEmail = localStorage.getItem("oct_remembered_authority_email");
+        if (savedEmail) {
+            emailInput.value = savedEmail;
+            rememberMeInput.checked = true;
+        }
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            errorMsg.textContent = "";
+
+            const email = emailInput.value.trim();
+            const password = passwordInput.value;
+            const rememberMe = rememberMeInput.checked;
+
+            if (!email || !password) {
+                errorMsg.textContent = "Please enter your authority email and password.";
+                return;
+            }
+
+            loginBtn.disabled = true;
+            loginBtn.textContent = "Verifying Authority Role...";
+
+            try {
+                const { profile } = await loginUser(email, password, rememberMe);
+
+                if (rememberMe) {
+                    localStorage.setItem("oct_remembered_authority_email", email);
+                } else {
+                    localStorage.removeItem("oct_remembered_authority_email");
+                }
+
+                const authorityRole = profile ? profile.role : null;
+                const validRoles = ["TG", "Warden", "HOD", "Dean", "Director", "Admin"];
+
+                if (!authorityRole || !validRoles.includes(authorityRole)) {
+                    await logoutUser();
+                    errorMsg.textContent = "Access denied: This account is registered as a student, not a college authority.";
+                    loginBtn.disabled = false;
+                    loginBtn.textContent = "Authorize & Sign In";
+                    return;
+                }
+
+                showToast(`Authenticated as ${authorityRole} (${profile.name || email})`, "success");
+
+                setTimeout(() => {
+                    if (authorityRole === "Admin") {
+                        window.location.replace("admin-dashboard.html");
+                    } else {
+                        window.location.replace("authority-dashboard.html");
+                    }
+                }, 400);
+            } catch (err) {
+                console.error("Authority login error:", err);
+                errorMsg.textContent = err.message || "Invalid authority email or password.";
+                loginBtn.disabled = false;
+                loginBtn.textContent = "Authorize & Sign In";
+            }
+        });
+
+        forgotPasswordLink.addEventListener("click", async (e) => {
+            e.preventDefault();
+            const result = await showModal({
+                title: "Reset Authority Password",
+                bodyHtml: `
+                    <p style="margin-bottom:12px; font-size:0.9rem; color:#475569;">
+                        Enter your official college authority email address.
+                    </p>
+                    <div class="form-group">
+                        <label for="resetEmailInput">Authority Email</label>
+                        <input type="email" id="resetEmailInput" name="resetEmailInput" value="${escapeHTML(emailInput.value.trim())}" placeholder="authority@oct.ac.in" required>
+                    </div>
+                `,
+                confirmText: "Send Reset Link",
+                confirmClass: "btn-primary"
+            });
+
+            if (result.confirmed && result.data && result.data.resetEmailInput) {
+                try {
+                    const res = await requestPasswordReset(result.data.resetEmailInput.trim());
+                    showToast(res.message || "Password reset request processed.", "success");
+                } catch (resetErr) {
+                    showToast(resetErr.message || "Failed to send reset link.", "error");
+                }
+            }
+        });
+
+        await requireAuth({ redirectIfAuthenticated: true });
+    </script>
+</body>
+</html>

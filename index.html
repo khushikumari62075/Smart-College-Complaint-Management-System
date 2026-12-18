@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Login - Winter Campus Care | OCT</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header class="app-header">
+        <div class="header-container">
+            <div class="brand">
+                <div>
+                    <span class="brand-logo-text">Oriental College of Technology</span>
+                    <span class="brand-subtitle">Winter Campus Care — Smart Grievance Redressal</span>
+                </div>
+            </div>
+            <div class="nav-actions">
+                <a href="authority-login.html" class="btn btn-outline" style="color:white; border-color: rgba(255,255,255,0.4);">
+                    🔐 Authority Portal
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <main class="auth-wrapper">
+        <div class="login-box">
+            <h1>Student Portal</h1>
+            <h2>Sign in to file and track grievances</h2>
+
+            <form id="studentLoginForm" action="javascript:void(0)" novalidate>
+                <div class="form-group">
+                    <label for="email">Student Email Address</label>
+                    <input
+                        type="email"
+                        id="email"
+                        placeholder="e.g. student@oct.ac.in"
+                        required
+                        autocomplete="email"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <div class="password-field-wrap">
+                        <input
+                            type="password"
+                            id="password"
+                            placeholder="Enter your password"
+                            required
+                            autocomplete="current-password"
+                        >
+                        <button type="button" class="toggle-pw-btn" data-target="password" aria-label="Toggle password visibility">Show</button>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; margin: 10px 0 16px 0;">
+                    <label class="form-checkbox" style="margin:0;">
+                        <input type="checkbox" id="rememberMe" checked>
+                        Remember Me
+                    </label>
+                    <a href="#" id="forgotPasswordLink" style="font-size:0.85rem; color:var(--primary); text-decoration:none;">
+                        Forgot Password?
+                    </a>
+                </div>
+
+                <button type="submit" id="loginBtn" class="btn btn-primary btn-full">
+                    Sign In
+                </button>
+
+                <p id="errorMessage" style="color: var(--danger); margin-top: 14px; font-size: 0.9rem; min-height: 20px;" role="alert"></p>
+            </form>
+
+            <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color); font-size: 0.9rem;">
+                <p>New Student?
+                    <a href="signup.html" style="color: var(--primary); font-weight: 600; text-decoration: none;">
+                        Create Account
+                    </a>
+                </p>
+                <p style="margin-top: 8px;">College Official or Faculty?
+                    <a href="authority-login.html" style="color: var(--primary-dark); font-weight: 600; text-decoration: none;">
+                        Authority Login
+                    </a>
+                </p>
+                <div class="cloud-status-pill">
+                    <span class="cloud-status-dot"></span>
+                    <span id="cloudStatusText">AWS Serverless Ready</span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script type="module">
+        import { loginUser, requestPasswordReset, requireAuth } from "./js/auth.js";
+        import { resolveBackendMode } from "./js/aws-config.js";
+        import { escapeHTML, showToast, showModal } from "./js/utils.js";
+
+        const form = document.getElementById("studentLoginForm");
+        const emailInput = document.getElementById("email");
+        const passwordInput = document.getElementById("password");
+        const rememberMeInput = document.getElementById("rememberMe");
+        const loginBtn = document.getElementById("loginBtn");
+        const errorMsg = document.getElementById("errorMessage");
+        const forgotPasswordLink = document.getElementById("forgotPasswordLink");
+
+        document.querySelectorAll(".toggle-pw-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const target = document.getElementById(btn.getAttribute("data-target"));
+                if (!target) return;
+                const show = target.type === "password";
+                target.type = show ? "text" : "password";
+                btn.textContent = show ? "Hide" : "Show";
+            });
+        });
+
+        const savedEmail = localStorage.getItem("oct_remembered_student_email");
+        if (savedEmail) {
+            emailInput.value = savedEmail;
+            rememberMeInput.checked = true;
+        }
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            errorMsg.textContent = "";
+
+            const email = emailInput.value.trim();
+            const password = passwordInput.value;
+            const rememberMe = rememberMeInput.checked;
+
+            if (!email || !password) {
+                errorMsg.textContent = "Please enter both email and password.";
+                return;
+            }
+
+            loginBtn.disabled = true;
+            loginBtn.textContent = "Signing In...";
+
+            try {
+                const { profile } = await loginUser(email, password, rememberMe);
+
+                if (rememberMe) {
+                    localStorage.setItem("oct_remembered_student_email", email);
+                } else {
+                    localStorage.removeItem("oct_remembered_student_email");
+                }
+
+                if (profile && profile.role !== "student") {
+                    showToast("Redirecting to your authorized authority dashboard...", "info");
+                    setTimeout(() => {
+                        window.location.replace(profile.role === "Admin" ? "admin-dashboard.html" : "authority-dashboard.html");
+                    }, 400);
+                    return;
+                }
+
+                showToast("Login successful!", "success");
+                setTimeout(() => {
+                    window.location.replace("dashboard.html");
+                }, 400);
+            } catch (err) {
+                console.error("Login error:", err);
+                errorMsg.textContent = err.message || "Invalid email or password. Please verify your credentials.";
+                loginBtn.disabled = false;
+                loginBtn.textContent = "Sign In";
+            }
+        });
+
+        forgotPasswordLink.addEventListener("click", async (e) => {
+            e.preventDefault();
+            const result = await showModal({
+                title: "Reset Password",
+                bodyHtml: `
+                    <p style="margin-bottom:12px; font-size:0.9rem; color:#475569;">
+                        Enter your registered student email address and optionally set a new password for local/demo accounts.
+                    </p>
+                    <div class="form-group">
+                        <label for="resetEmailInput">Registered Email *</label>
+                        <input type="email" id="resetEmailInput" name="resetEmailInput" value="${escapeHTML(emailInput.value.trim())}" placeholder="student@oct.ac.in" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="resetNewPassword">New Password (Optional, min 8 chars)</label>
+                        <input type="password" id="resetNewPassword" name="resetNewPassword" placeholder="Leave blank to simulate email reset link">
+                    </div>
+                `,
+                confirmText: "Submit Reset",
+                confirmClass: "btn-primary"
+            });
+
+            if (result.confirmed && result.data && result.data.resetEmailInput) {
+                try {
+                    const newPw = (result.data.resetNewPassword || "").trim();
+                    const res = await requestPasswordReset(result.data.resetEmailInput.trim(), newPw || null);
+                    showToast(res.message || "Password reset processed.", "success");
+                } catch (resetErr) {
+                    showToast(resetErr.message || "Failed to reset password.", "error");
+                }
+            }
+        });
+
+        resolveBackendMode().then(({ mode }) => {
+            const label = document.getElementById("cloudStatusText");
+            if (label) {
+                label.textContent = mode === "aws-api"
+                    ? "Connected: AWS API Gateway"
+                    : mode === "local-server"
+                        ? "Connected: Local AWS-Parity Server"
+                        : "Running: Static Demo Store";
+            }
+        });
+
+        await requireAuth({ redirectIfAuthenticated: true });
+    </script>
+</body>
+</html>

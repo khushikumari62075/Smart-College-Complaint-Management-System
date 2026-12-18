@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Registration - Winter Campus Care | OCT</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header class="app-header">
+        <div class="header-container">
+            <div class="brand">
+                <div>
+                    <span class="brand-logo-text">Oriental College of Technology</span>
+                    <span class="brand-subtitle">Winter Campus Care — Smart Grievance Redressal</span>
+                </div>
+            </div>
+            <div class="nav-actions">
+                <a href="index.html" class="btn btn-outline" style="color:white; border-color: rgba(255,255,255,0.4);">
+                    &larr; Back to Login
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <main class="auth-wrapper">
+        <div class="login-box" style="max-width: 480px;">
+            <h1>Create Student Account</h1>
+            <h2>Register to submit grievances and track resolutions</h2>
+
+            <form id="signupForm" action="javascript:void(0)" novalidate>
+                <div class="form-group">
+                    <label for="name">Full Name *</label>
+                    <input
+                        type="text"
+                        id="name"
+                        name="name"
+                        placeholder="e.g. Khushi Kumari"
+                        required
+                        autocomplete="name"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="email">College / Personal Email *</label>
+                    <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        placeholder="e.g. khushi.kumari@oct.ac.in"
+                        required
+                        autocomplete="email"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="department">Department *</label>
+                    <select id="department" name="department" required>
+                        <option value="">Select Department</option>
+                        <option value="Computer Science & Engineering">Computer Science & Engineering</option>
+                        <option value="Information Technology">Information Technology</option>
+                        <option value="Electronics & Communication">Electronics & Communication</option>
+                        <option value="Electrical Engineering">Electrical Engineering</option>
+                        <option value="Mechanical Engineering">Mechanical Engineering</option>
+                        <option value="Civil Engineering">Civil Engineering</option>
+                        <option value="Basic Sciences & Humanities">Basic Sciences & Humanities</option>
+                        <option value="MBA / Management">MBA / Management</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="phone">Mobile Number (Optional, 10 digits)</label>
+                    <input
+                        type="tel"
+                        id="phone"
+                        name="phone"
+                        placeholder="10-digit mobile number"
+                        maxlength="10"
+                        pattern="[0-9]{10}"
+                        autocomplete="tel"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Password (Minimum 8 Characters) *</label>
+                    <div class="password-field-wrap">
+                        <input
+                            type="password"
+                            id="password"
+                            name="password"
+                            placeholder="Create a strong password"
+                            minlength="8"
+                            required
+                            autocomplete="new-password"
+                        >
+                        <button type="button" class="toggle-pw-btn" data-target="password" aria-label="Toggle password visibility">Show</button>
+                    </div>
+                    <small id="pwStrengthHint" class="pw-hint">Use at least 8 characters with letters and numbers.</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="confirmPassword">Confirm Password *</label>
+                    <div class="password-field-wrap">
+                        <input
+                            type="password"
+                            id="confirmPassword"
+                            name="confirmPassword"
+                            placeholder="Re-enter your password"
+                            minlength="8"
+                            required
+                            autocomplete="new-password"
+                        >
+                        <button type="button" class="toggle-pw-btn" data-target="confirmPassword" aria-label="Toggle confirm password visibility">Show</button>
+                    </div>
+                </div>
+
+                <button type="submit" id="submitBtn" class="btn btn-primary btn-full" style="margin-top: 10px;">
+                    Register Account
+                </button>
+
+                <p id="message" style="margin-top: 14px; font-size: 0.9rem; min-height: 20px;" role="alert"></p>
+            </form>
+
+            <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color); font-size: 0.9rem;">
+                <p>Already have an account?
+                    <a href="index.html" style="color: var(--primary); font-weight: 600; text-decoration: none;">
+                        Sign In
+                    </a>
+                </p>
+                <div class="cloud-status-pill" id="cloudStatusPill">
+                    <span class="cloud-status-dot"></span>
+                    <span id="cloudStatusText">AWS Serverless Ready</span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script type="module">
+        import { registerStudent, requireAuth } from "./js/auth.js";
+        import { resolveBackendMode } from "./js/aws-config.js";
+        import { showToast } from "./js/utils.js";
+
+        const form = document.getElementById("signupForm");
+        const submitBtn = document.getElementById("submitBtn");
+        const message = document.getElementById("message");
+        const passwordInput = document.getElementById("password");
+        const confirmInput = document.getElementById("confirmPassword");
+        const pwStrengthHint = document.getElementById("pwStrengthHint");
+
+        // Toggle password visibility
+        document.querySelectorAll(".toggle-pw-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const target = document.getElementById(btn.getAttribute("data-target"));
+                if (!target) return;
+                const show = target.type === "password";
+                target.type = show ? "text" : "password";
+                btn.textContent = show ? "Hide" : "Show";
+            });
+        });
+
+        // Live password feedback
+        passwordInput.addEventListener("input", () => {
+            const val = passwordInput.value;
+            if (!val) {
+                pwStrengthHint.textContent = "Use at least 8 characters with letters and numbers.";
+                pwStrengthHint.style.color = "var(--text-muted)";
+            } else if (val.length < 8) {
+                pwStrengthHint.textContent = `${8 - val.length} more character(s) required.`;
+                pwStrengthHint.style.color = "var(--danger)";
+            } else {
+                const hasNum = /\d/.test(val);
+                const hasSpec = /[^A-Za-z0-9]/.test(val);
+                pwStrengthHint.textContent = hasNum && hasSpec ? "Strong password." : "Valid password (add numbers/symbols for extra strength).";
+                pwStrengthHint.style.color = "var(--success)";
+            }
+        });
+
+        // Attach submit handler BEFORE async auth check so form never triggers a native reload
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            message.textContent = "";
+            message.style.color = "var(--danger)";
+
+            const name = document.getElementById("name").value.trim();
+            const email = document.getElementById("email").value.trim();
+            const department = document.getElementById("department").value;
+            const phone = document.getElementById("phone").value.trim();
+            const password = passwordInput.value;
+            const confirmPassword = confirmInput.value;
+
+            if (!name || !email || !department || !password) {
+                message.textContent = "Please fill in all required fields marked with *.";
+                return;
+            }
+
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                message.textContent = "Please enter a valid email address.";
+                return;
+            }
+
+            if (phone && !/^\d{10}$/.test(phone)) {
+                message.textContent = "Mobile number must be exactly 10 digits (or leave blank).";
+                return;
+            }
+
+            if (password.length < 8) {
+                message.textContent = "Password must be at least 8 characters long.";
+                return;
+            }
+
+            if (password !== confirmPassword) {
+                message.textContent = "Passwords do not match. Please re-enter.";
+                return;
+            }
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Creating Account...";
+
+            try {
+                await registerStudent({ name, email, department, phone, password });
+
+                localStorage.setItem("oct_remembered_student_email", email);
+                message.style.color = "var(--success)";
+                message.textContent = "Account created successfully! Redirecting to dashboard...";
+                showToast("Welcome! Registration completed.", "success");
+
+                setTimeout(() => {
+                    window.location.replace("dashboard.html");
+                }, 600);
+            } catch (err) {
+                console.error("Signup error:", err);
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Register Account";
+                message.style.color = "var(--danger)";
+                message.textContent = err.message || "Failed to create account. Please try again.";
+            }
+        });
+
+        resolveBackendMode().then(({ mode }) => {
+            const label = document.getElementById("cloudStatusText");
+            if (label) {
+                label.textContent = mode === "aws-api"
+                    ? "Connected: AWS API Gateway"
+                    : mode === "local-server"
+                        ? "Connected: Local AWS-Parity Server"
+                        : "Running: Static Demo Store";
+            }
+        });
+
+        await requireAuth({ redirectIfAuthenticated: true });
+    </script>
+</body>
+</html>

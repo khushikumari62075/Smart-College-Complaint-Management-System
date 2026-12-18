@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Seed Authorities - Oriental College of Technology</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .seed-box {
+            max-width: 650px;
+            margin: 50px auto;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.25);
+            text-align: left;
+        }
+        .authority-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 14px;
+        }
+        .authority-table th, .authority-table td {
+            padding: 10px;
+            border: 1px solid #e2e8f0;
+        }
+        .authority-table th {
+            background: #172554;
+            color: white;
+        }
+        .log-box {
+            background: #0f172a;
+            color: #38bdf8;
+            font-family: monospace;
+            padding: 15px;
+            border-radius: 8px;
+            max-height: 220px;
+            overflow-y: auto;
+            margin-top: 15px;
+            font-size: 13px;
+        }
+    </style>
+</head>
+<body>
+    <div class="seed-box">
+        <h2>🌱 One-Time Authority Account Provisioning</h2>
+        <p>This utility provisions the required sample College Authority accounts in Firebase Authentication and assigns their verified roles in Cloud Firestore (<code>users/{uid}</code>).</p>
+
+        <table class="authority-table">
+            <thead>
+                <tr>
+                    <th>Role</th>
+                    <th>Email</th>
+                    <th>Default Password</th>
+                    <th>Assigned Categories</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>TG</strong></td>
+                    <td>tg@oct.ac.in</td>
+                    <td>Oct@12345</td>
+                    <td>Classroom</td>
+                </tr>
+                <tr>
+                    <td><strong>Warden</strong></td>
+                    <td>warden@oct.ac.in</td>
+                    <td>Oct@12345</td>
+                    <td>Hostel</td>
+                </tr>
+                <tr>
+                    <td><strong>HOD</strong></td>
+                    <td>hod@oct.ac.in</td>
+                    <td>Oct@12345</td>
+                    <td>Faculty, Lab, Academic, Infrastructure</td>
+                </tr>
+                <tr>
+                    <td><strong>Dean</strong></td>
+                    <td>dean@oct.ac.in</td>
+                    <td>Oct@12345</td>
+                    <td>Safety / Security / Ragging</td>
+                </tr>
+                <tr>
+                    <td><strong>Director</strong></td>
+                    <td>director@oct.ac.in</td>
+                    <td>Oct@12345</td>
+                    <td>Final Escalation Authority</td>
+                </tr>
+                <tr>
+                    <td><strong>Admin</strong></td>
+                    <td>admin@oct.ac.in</td>
+                    <td>Oct@12345</td>
+                    <td>Library, WiFi, Canteen, Transport, Other, Full Analytics</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <button id="seedBtn" class="btn btn-primary" style="width:100%; padding: 14px; font-size: 16px;">
+            Run Authority Provisioning
+        </button>
+
+        <div id="seedLogs" class="log-box" style="display:none;"></div>
+
+        <div style="margin-top: 20px; text-align: center;">
+            <a href="authority-login.html" class="btn btn-secondary">Proceed to Authority Login &rarr;</a>
+        </div>
+    </div>
+
+    <script type="module">
+        import { seedAuthorities } from "./js/cloud-api.js";
+        import { logoutUser } from "./js/auth.js";
+
+        const seedBtn = document.getElementById("seedBtn");
+        const logBox = document.getElementById("seedLogs");
+
+        function log(msg) {
+            logBox.style.display = "block";
+            const line = document.createElement("div");
+            line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            logBox.appendChild(line);
+            logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        seedBtn.addEventListener("click", async () => {
+            seedBtn.disabled = true;
+            seedBtn.textContent = "Provisioning accounts...";
+            logBox.innerHTML = "";
+            log("Starting authority provisioning...");
+
+            try {
+                const res = await seedAuthorities();
+                (res.logs || []).forEach((line) => log(line));
+                await logoutUser();
+                log("All authority accounts provisioned and verified successfully!");
+            } catch (err) {
+                log(`✗ Provisioning failed: ${err.message}`);
+            } finally {
+                seedBtn.disabled = false;
+                seedBtn.textContent = "Re-run Provisioning";
+            }
+        });
+    </script>
+</body>
+</html>

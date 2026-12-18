@@ -1,0 +1,25 @@
+{
+  "name": "winter-campus-care",
+  "version": "3.0.0",
+  "description": "Winter Campus Care — Smart College Grievance Redressal & SLA Escalation Platform built for AWS Serverless (SAM, API Gateway, Lambda, DynamoDB, S3, Cognito, EventBridge, SNS) with zero-dependency local AWS-parity server.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/run-tests.js"
+  },
+  "keywords": [
+    "aws",
+    "serverless",
+    "aws-sam",
+    "dynamodb",
+    "lambda",
+    "cognito",
+    "api-gateway",
+    "grievance-management",
+    "campus-care"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

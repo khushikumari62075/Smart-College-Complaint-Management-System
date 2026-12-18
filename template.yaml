@@ -1,0 +1,382 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Winter Campus Care - Serverless Grievance Redressal & SLA Escalation Platform
+  (API Gateway HTTP API, Cognito JWT Auth, Graviton2 Lambda, DynamoDB, S3, EventBridge, SNS)
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Architectures:
+      - arm64
+    MemorySize: 256
+    Timeout: 15
+    Tracing: Active
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        USERS_TABLE: !Ref UsersTable
+        COMPLAINTS_TABLE: !Ref ComplaintsTable
+        NOTIFICATIONS_TABLE: !Ref NotificationsTable
+        COUNTERS_TABLE: !Ref CountersTable
+        PROOF_BUCKET: !Ref ProofMediaBucket
+        ESCALATION_TOPIC_ARN: !Ref EscalationAlertsTopic
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # 1. Authentication: Amazon Cognito User Pool & App Client
+  # ---------------------------------------------------------------------------
+  CampusCareUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub winter-campus-care-users-${Environment}
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      Schema:
+        - Name: name
+          AttributeDataType: String
+          Mutable: true
+          Required: true
+        - Name: role
+          AttributeDataType: String
+          Mutable: true
+        - Name: department
+          AttributeDataType: String
+          Mutable: true
+
+  CampusCareUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub winter-campus-care-web-${Environment}
+      UserPoolId: !Ref CampusCareUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  # ---------------------------------------------------------------------------
+  # 2. API Layer: Amazon API Gateway HTTP API with Cognito JWT Authorizer
+  # ---------------------------------------------------------------------------
+  CampusCareHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Environment
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${CampusCareUserPool}
+              audience:
+                - !Ref CampusCareUserPoolClient
+
+  # ---------------------------------------------------------------------------
+  # 3. Data Layer: Amazon DynamoDB Tables (Pay-Per-Request + PITR)
+  # ---------------------------------------------------------------------------
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub CampusCareUsers-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: uid
+          AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+      KeySchema:
+        - AttributeName: uid
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: email-index
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  ComplaintsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub CampusCareComplaints-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: complaintId
+          AttributeType: S
+        - AttributeName: studentUid
+          AttributeType: S
+        - AttributeName: currentAssignee
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: complaintId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: studentUid-createdAt-index
+          KeySchema:
+            - AttributeName: studentUid
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: currentAssignee-createdAt-index
+          KeySchema:
+            - AttributeName: currentAssignee
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  NotificationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub CampusCareNotifications-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: notificationId
+          AttributeType: S
+        - AttributeName: toUid
+          AttributeType: S
+        - AttributeName: toRole
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: notificationId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: toUid-createdAt-index
+          KeySchema:
+            - AttributeName: toUid
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: toRole-createdAt-index
+          KeySchema:
+            - AttributeName: toRole
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  CountersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub CampusCareCounters-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: counterKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: counterKey
+          KeyType: HASH
+
+  # ---------------------------------------------------------------------------
+  # 4. Media Storage: Amazon S3 Bucket (Encrypted, Private, Direct Pre-Signed PUT)
+  # ---------------------------------------------------------------------------
+  ProofMediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ['*']
+            AllowedMethods: [PUT, GET]
+            AllowedOrigins: ['*']
+            MaxAge: 3600
+
+  # ---------------------------------------------------------------------------
+  # 5. Alerting: Amazon SNS Topic for SLA Escalations & Safety Grievances
+  # ---------------------------------------------------------------------------
+  EscalationAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub winter-campus-care-sla-alerts-${Environment}
+
+  # ---------------------------------------------------------------------------
+  # 6. Compute Layer: AWS Lambda Functions
+  # ---------------------------------------------------------------------------
+  ComplaintsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: aws/lambda/
+      Handler: complaints.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ComplaintsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CountersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NotificationsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref UsersTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt EscalationAlertsTopic.TopicName
+      Events:
+        ListComplaints:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusCareHttpApi
+            Path: /api/complaints
+            Method: GET
+        CreateComplaint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusCareHttpApi
+            Path: /api/complaints
+            Method: POST
+        UpdateComplaint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusCareHttpApi
+            Path: /api/complaints/{id}
+            Method: PATCH
+
+  NotificationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: aws/lambda/
+      Handler: notifications.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NotificationsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref UsersTable
+      Events:
+        ListNotifications:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusCareHttpApi
+            Path: /api/notifications
+            Method: GET
+        MarkNotificationRead:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusCareHttpApi
+            Path: /api/notifications/{id}/read
+            Method: PATCH
+        MarkAllRead:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusCareHttpApi
+            Path: /api/notifications/read-all
+            Method: POST
+
+  PresignUploadFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: aws/lambda/
+      Handler: presign.handler
+      Policies:
+        - S3WritePolicy:
+            BucketName: !Ref ProofMediaBucket
+      Events:
+        CreatePresignedUrl:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusCareHttpApi
+            Path: /api/upload/presign
+            Method: POST
+
+  SlaEscalationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: aws/lambda/
+      Handler: escalation.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ComplaintsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NotificationsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt EscalationAlertsTopic.TopicName
+      Events:
+        HourlySlaSweep:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 hour)
+            Description: Auto-escalate pending campus grievances exceeding 24h SLA
+
+  # ---------------------------------------------------------------------------
+  # 7. Observability: Amazon CloudWatch Alarm on Lambda Errors
+  # ---------------------------------------------------------------------------
+  ComplaintsErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub winter-campus-care-complaints-errors-${Environment}
+      AlarmDescription: Triggers when ComplaintsFunction reports errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ComplaintsFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+
+Outputs:
+  ApiEndpoint:
+    Description: API Gateway HTTP API Invoke URL (set as WCC_AWS_API_URL in frontend)
+    Value: !Sub https://${CampusCareHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref CampusCareUserPool
+  CognitoUserPoolClientId:
+    Description: Cognito App Client ID
+    Value: !Ref CampusCareUserPoolClient
+  ProofMediaBucketName:
+    Description: S3 Bucket for grievance photo/video proof uploads
+    Value: !Ref ProofMediaBucket
+  EscalationAlertsTopicArn:
+    Description: SNS Topic ARN for SLA & Safety Escalation Alerts
+    Value: !Ref EscalationAlertsTopic

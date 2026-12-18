@@ -1,0 +1,18 @@
+# Local runtime data & uploads
+data/
+uploads/
+*.log
+
+# Node & environment
+node_modules/
+.env
+.env.local
+
+# AWS SAM build artifacts
+.aws-sam/
+samconfig.toml
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.crdownload
